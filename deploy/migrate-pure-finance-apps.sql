@@ -1,0 +1,30 @@
+CREATE TABLE IF NOT EXISTS pure_finance_applications (
+    id SERIAL PRIMARY KEY,
+    external_file VARCHAR(256) NOT NULL UNIQUE,
+    contact_name VARCHAR(256) NOT NULL,
+    business_name VARCHAR(512) NOT NULL,
+    email VARCHAR(320) NOT NULL,
+    phone VARCHAR(64),
+    city VARCHAR(128),
+    state VARCHAR(64),
+    zip_code VARCHAR(16),
+    funding_amount VARCHAR(64),
+    loan_type VARCHAR(128),
+    funds_purpose VARCHAR(256),
+    business_type VARCHAR(128),
+    years_in_business VARCHAR(64),
+    monthly_revenue VARCHAR(64),
+    ein VARCHAR(32),
+    source_page VARCHAR(256),
+    message TEXT,
+    ssn_last4 VARCHAR(4),
+    raw_payload JSONB DEFAULT '{}',
+    status VARCHAR(32) NOT NULL DEFAULT 'new',
+    notes TEXT,
+    assigned_to VARCHAR(128),
+    submitted_at TIMESTAMPTZ,
+    synced_at TIMESTAMPTZ DEFAULT NOW(),
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS ix_pure_finance_applications_status ON pure_finance_applications (status);
+CREATE INDEX IF NOT EXISTS ix_pure_finance_applications_business ON pure_finance_applications (business_name);

@@ -1,0 +1,190 @@
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import {
+  createTeamUser,
+  deleteTeamUser,
+  deleteWorkspaceShare,
+  fetchTeamUsers,
+  fetchWorkspaceShares,
+  grantWorkspaceShare,
+  updateTeamUser,
+  type TeamUser,
+  type WorkspaceShare,
+} from "../lib/api";
+import { SessionLogsPanel } from "../components/SessionLogsPanel";
+import { TrainingProgressPanel } from "../components/TrainingProgressPanel";
+import { PrequalifyLinksPanel } from "../components/PrequalifyLinksPanel";
+import { PreApplicationsAdminPanel } from "../components/PreApplicationsAdminPanel";
+import { TeamProfilesPanel } from "../components/TeamProfilesPanel";
+import { Button, Input, Panel, SectionTitle, Select } from "../components/ui";
+
+export function AdminPage() {
+  const [users, setUsers] = useState<TeamUser[]>([]);
+  const [shares, setShares] = useState<WorkspaceShare[]>([]);
+  const [error, setError] = useState("");
+  const [msg, setMsg] = useState("");
+
+  const [newUser, setNewUser] = useState({ username: "", password: "", role: "user" });
+  const [pwUser, setPwUser] = useState("");
+  const [newPw, setNewPw] = useState("");
+  const [shareOwner, setShareOwner] = useState("");
+  const [shareGrantee, setShareGrantee] = useState("");
+
+  const load = useCallback(async () => {
+    setError("");
+    const [u, s] = await Promise.all([fetchTeamUsers(), fetchWorkspaceShares()]);
+    setUsers(u);
+    setShares(s);
+  }, []);
+
+  useEffect(() => {
+    load().catch((e) => setError(e instanceof Error ? e.message : "Load failed"));
+  }, [load]);
+
+  async function handleCreateUser(e: FormEvent) {
+    e.preventDefault();
+    setMsg("");
+    try {
+      await createTeamUser(newUser);
+      setNewUser({ username: "", password: "", role: "user" });
+      setMsg("User created");
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Create failed");
+    }
+  }
+
+  async function handleChangePassword(e: FormEvent) {
+    e.preventDefault();
+    if (!pwUser || !newPw) return;
+    setMsg("");
+    try {
+      await updateTeamUser(pwUser, { password: newPw });
+      setNewPw("");
+      setMsg(`Password updated for ${pwUser}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Update failed");
+    }
+  }
+
+  async function handleRemoveUser(username: string) {
+    if (!confirm(`Remove user ${username}?`)) return;
+    try {
+      await deleteTeamUser(username);
+      setMsg(`Removed ${username}`);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Delete failed");
+    }
+  }
+
+  async function handleGrantShare(e: FormEvent) {
+    e.preventDefault();
+    try {
+      await grantWorkspaceShare(shareOwner, shareGrantee);
+      setMsg(`Shared ${shareOwner}'s workspace with ${shareGrantee}`);
+      setShareOwner("");
+      setShareGrantee("");
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Share failed");
+    }
+  }
+
+  return (
+    <div className="mx-auto max-w-4xl space-y-8">
+      <SectionTitle kicker="Admin" title="Team & workspace access">
+        Manage user accounts, passwords, and who can view each other&apos;s pipeline.
+      </SectionTitle>
+
+      {error && <p className="text-sm text-red-600" role="alert">{error}</p>}
+      {msg && <p className="text-sm text-[var(--color-brand)]">{msg}</p>}
+
+      <TrainingProgressPanel />
+
+      <PrequalifyLinksPanel />
+
+      <PreApplicationsAdminPanel />
+
+      <SessionLogsPanel />
+
+      <TeamProfilesPanel />
+
+      <Panel>
+        <h3 className="font-semibold text-[var(--color-navy)]">Team users</h3>
+        <ul className="mt-3 space-y-2 text-sm">
+          {users.map((u) => (
+            <li key={u.username} className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--color-line)] py-2 last:border-0">
+              <span>
+                <strong>{u.username}</strong>
+                <span className="ml-2 text-[var(--color-muted)]">({u.role}){!u.is_active ? " · inactive" : ""}</span>
+              </span>
+              {u.role !== "admin" && (
+                <Button variant="danger" type="button" onClick={() => handleRemoveUser(u.username)}>
+                  Remove
+                </Button>
+              )}
+            </li>
+          ))}
+        </ul>
+      </Panel>
+
+      <Panel>
+        <h3 className="font-semibold text-[var(--color-navy)]">Add user</h3>
+        <form onSubmit={handleCreateUser} className="mt-3 grid gap-3 sm:grid-cols-2">
+          <Input label="Username" value={newUser.username} onChange={(e) => setNewUser({ ...newUser, username: e.target.value })} required />
+          <Input label="Password" type="password" value={newUser.password} onChange={(e) => setNewUser({ ...newUser, password: e.target.value })} required />
+          <Select label="Role" value={newUser.role} onChange={(e) => setNewUser({ ...newUser, role: e.target.value })}>
+            <option value="user">User</option>
+            <option value="admin">Admin</option>
+          </Select>
+          <div className="flex items-end"><Button type="submit">Create user</Button></div>
+        </form>
+      </Panel>
+
+      <Panel>
+        <h3 className="font-semibold text-[var(--color-navy)]">Change password</h3>
+        <form onSubmit={handleChangePassword} className="mt-3 grid gap-3 sm:grid-cols-2">
+          <Select label="User" value={pwUser} onChange={(e) => setPwUser(e.target.value)}>
+            <option value="">Select…</option>
+            {users.map((u) => (
+              <option key={u.username} value={u.username}>{u.username}</option>
+            ))}
+          </Select>
+          <Input label="New password" type="password" value={newPw} onChange={(e) => setNewPw(e.target.value)} required />
+          <div className="flex items-end"><Button type="submit">Update password</Button></div>
+        </form>
+      </Panel>
+
+      <Panel>
+        <h3 className="font-semibold text-[var(--color-navy)]">Workspace sharing</h3>
+        <p className="mt-1 text-sm text-[var(--color-muted)]">
+          By default each user only sees their own leads and searches. Grant access here so one user can view another&apos;s pipeline.
+        </p>
+        <ul className="mt-3 space-y-1 text-sm">
+          {shares.map((s) => (
+            <li key={s.id} className="flex items-center justify-between gap-2 py-1">
+              <span>{s.grantee_username} can view {s.owner_username}&apos;s workspace</span>
+              <Button variant="ghost" type="button" onClick={() => deleteWorkspaceShare(s.id).then(load)}>Revoke</Button>
+            </li>
+          ))}
+          {shares.length === 0 && <li className="text-[var(--color-faint)]">No shares configured</li>}
+        </ul>
+        <form onSubmit={handleGrantShare} className="mt-4 grid gap-3 sm:grid-cols-3">
+          <Select label="Owner workspace" value={shareOwner} onChange={(e) => setShareOwner(e.target.value)}>
+            <option value="">Select owner…</option>
+            {users.filter((u) => u.is_active).map((u) => (
+              <option key={u.username} value={u.username}>{u.username}</option>
+            ))}
+          </Select>
+          <Select label="Can view" value={shareGrantee} onChange={(e) => setShareGrantee(e.target.value)}>
+            <option value="">Select user…</option>
+            {users.filter((u) => u.is_active).map((u) => (
+              <option key={u.username} value={u.username}>{u.username}</option>
+            ))}
+          </Select>
+          <div className="flex items-end"><Button type="submit">Grant access</Button></div>
+        </form>
+      </Panel>
+    </div>
+  );
+}

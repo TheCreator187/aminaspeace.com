@@ -1,0 +1,258 @@
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import {
+  downloadMessageAttachment,
+  fetchTeamMessages,
+  postTeamMessage,
+  type TeamMessageItem,
+} from "../lib/api";
+import { useAuth } from "../lib/auth";
+import { profileDisplayName } from "../lib/greeting";
+import { ProfileAvatarImage } from "../components/ProfileAvatarImage";
+import { Button, Panel, SectionTitle } from "../components/ui";
+
+const POLL_MS = 4000;
+const MAX_FILES = 5;
+
+function fmtTime(iso: string) {
+  try {
+    return new Date(iso).toLocaleString(undefined, {
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+    });
+  } catch {
+    return iso;
+  }
+}
+
+function fmtSize(bytes: number) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function authorLabel(msg: TeamMessageItem) {
+  return profileDisplayName(msg.author.username, msg.author);
+}
+
+function fileIcon(contentType: string) {
+  if (contentType === "application/pdf") return "PDF";
+  if (contentType.startsWith("image/")) return "IMG";
+  return "DOC";
+}
+
+export function MessagesPage() {
+  const { user } = useAuth();
+  const [messages, setMessages] = useState<TeamMessageItem[]>([]);
+  const [text, setText] = useState("");
+  const [files, setFiles] = useState<File[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState("");
+  const listRef = useRef<HTMLDivElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const stickBottomRef = useRef(true);
+  const latestIdRef = useRef(0);
+
+  const scrollToBottom = useCallback((smooth = false) => {
+    const el = listRef.current;
+    if (!el) return;
+    el.scrollTo({ top: el.scrollHeight, behavior: smooth ? "smooth" : "auto" });
+  }, []);
+
+  const mergeMessages = useCallback((incoming: TeamMessageItem[], replace = false) => {
+    setMessages((prev) => {
+      const base = replace ? [] : prev;
+      const byId = new Map(base.map((m) => [m.id, m]));
+      for (const m of incoming) byId.set(m.id, m);
+      return [...byId.values()].sort((a, b) => a.id - b.id);
+    });
+  }, []);
+
+  const loadInitial = useCallback(async () => {
+    const data = await fetchTeamMessages({ limit: 100 });
+    mergeMessages(data.messages, true);
+    latestIdRef.current = data.latest_id;
+  }, [mergeMessages]);
+
+  const pollNew = useCallback(async () => {
+    if (document.visibilityState !== "visible") return;
+    try {
+      const data = await fetchTeamMessages({ after_id: latestIdRef.current, limit: 100 });
+      if (data.messages.length) {
+        mergeMessages(data.messages);
+        latestIdRef.current = data.latest_id;
+        if (stickBottomRef.current) scrollToBottom(true);
+      }
+    } catch {
+      /* ignore poll errors */
+    }
+  }, [mergeMessages, scrollToBottom]);
+
+  useEffect(() => {
+    loadInitial()
+      .catch((e) => setError(e instanceof Error ? e.message : "Could not load messages"))
+      .finally(() => {
+        setLoading(false);
+        scrollToBottom();
+      });
+  }, [loadInitial, scrollToBottom]);
+
+  useEffect(() => {
+    const id = window.setInterval(() => void pollNew(), POLL_MS);
+    return () => window.clearInterval(id);
+  }, [pollNew]);
+
+  useEffect(() => {
+    if (!loading && stickBottomRef.current) scrollToBottom();
+  }, [messages.length, loading, scrollToBottom]);
+
+  function onListScroll() {
+    const el = listRef.current;
+    if (!el) return;
+    stickBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+  }
+
+  async function handleSend(e: FormEvent) {
+    e.preventDefault();
+    const trimmed = text.trim();
+    if (!trimmed && files.length === 0) return;
+    setSending(true);
+    setError("");
+    try {
+      const msg = await postTeamMessage(trimmed, files);
+      mergeMessages([msg]);
+      latestIdRef.current = Math.max(latestIdRef.current, msg.id);
+      setText("");
+      setFiles([]);
+      if (fileRef.current) fileRef.current.value = "";
+      stickBottomRef.current = true;
+      scrollToBottom(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Send failed");
+    } finally {
+      setSending(false);
+    }
+  }
+
+  function onFilesPicked(list: FileList | null) {
+    if (!list) return;
+    const picked = [...list].slice(0, MAX_FILES);
+    setFiles(picked);
+  }
+
+  return (
+    <div className="mx-auto flex max-w-4xl flex-col gap-4">
+      <SectionTitle kicker="Team" title="Messages">
+        Chat with the Pure Capital team, share updates, and send documents.
+      </SectionTitle>
+
+      {error && (
+        <p className="text-sm text-red-600" role="alert">
+          {error}
+        </p>
+      )}
+
+      <Panel className="messages-panel flex flex-col">
+        <div ref={listRef} className="messages-list" onScroll={onListScroll}>
+          {loading ? (
+            <p className="messages-empty">Loading conversation…</p>
+          ) : messages.length === 0 ? (
+            <p className="messages-empty">No messages yet. Say hello to the team.</p>
+          ) : (
+            messages.map((msg) => {
+              const mine = msg.author.username === user;
+              const label = authorLabel(msg);
+              return (
+                <article
+                  key={msg.id}
+                  className={`message-row ${mine ? "message-row-mine" : "message-row-theirs"}`}
+                >
+                  {!mine && (
+                    <ProfileAvatarImage
+                      profile={msg.author}
+                      label={label}
+                      sizeClass="h-9 w-9 rounded-lg object-cover ring-1 ring-[var(--color-line)] text-xs shrink-0"
+                    />
+                  )}
+                  <div className={`message-bubble ${mine ? "message-bubble-mine" : "message-bubble-theirs"}`}>
+                    <header className="message-meta">
+                      <span className="message-author">{label}</span>
+                      {msg.author.role === "admin" && (
+                        <span className="message-admin-pill">Admin</span>
+                      )}
+                      <time className="message-time">{fmtTime(msg.created_at)}</time>
+                    </header>
+                    {msg.body && <p className="message-body">{msg.body}</p>}
+                    {msg.attachments.length > 0 && (
+                      <ul className="message-attachments">
+                        {msg.attachments.map((a) => (
+                          <li key={a.id}>
+                            <button
+                              type="button"
+                              className="message-attachment"
+                              onClick={() =>
+                                void downloadMessageAttachment(a.id, a.filename).catch((err) =>
+                                  setError(err instanceof Error ? err.message : "Download failed"),
+                                )
+                              }
+                            >
+                              <span className="message-attachment-icon">{fileIcon(a.content_type)}</span>
+                              <span className="message-attachment-name">{a.filename}</span>
+                              <span className="message-attachment-size">{fmtSize(a.size_bytes)}</span>
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                  {mine && (
+                    <ProfileAvatarImage
+                      profile={msg.author}
+                      label={label}
+                      sizeClass="h-9 w-9 rounded-lg object-cover ring-1 ring-[var(--color-line)] text-xs shrink-0"
+                    />
+                  )}
+                </article>
+              );
+            })
+          )}
+        </div>
+
+        <form onSubmit={(e) => void handleSend(e)} className="messages-compose">
+          <textarea
+            className="messages-input"
+            rows={3}
+            placeholder="Write a message…"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            disabled={sending}
+          />
+          <div className="messages-compose-actions">
+            <label className="messages-file-label">
+              <input
+                ref={fileRef}
+                type="file"
+                className="sr-only"
+                multiple
+                accept=".pdf,.doc,.docx,.xls,.xlsx,.pptx,.txt,.zip,image/*"
+                onChange={(e) => onFilesPicked(e.target.files)}
+              />
+              Attach files
+            </label>
+            {files.length > 0 && (
+              <span className="messages-file-count">
+                {files.length} file{files.length === 1 ? "" : "s"} selected
+              </span>
+            )}
+            <Button type="submit" disabled={sending || (!text.trim() && files.length === 0)}>
+              {sending ? "Sending…" : "Send"}
+            </Button>
+          </div>
+          <p className="messages-compose-hint">PDF, images, Office docs, ZIP, or text · up to 10 MB each</p>
+        </form>
+      </Panel>
+    </div>
+  );
+}

@@ -1,0 +1,63 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: leads
+      POSTGRES_PASSWORD: leads
+      POSTGRES_DB: leads_crm
+    volumes:
+      - leads_pg:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:5433:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U leads -d leads_crm"]
+      interval: 5s
+      timeout: 5s
+      retries: 8
+
+  api:
+    build: ./backend
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://leads:leads@db:5432/leads_crm
+      CORS_ORIGINS: https://aminaspeace.com,https://www.aminaspeace.com,http://localhost:5173,http://127.0.0.1:5173
+      DEBUG: "false"
+      PRODUCTION_HARDENING: "true"
+      DISABLE_API_DOCS: "true"
+      REQUIRE_BCRYPT_AUTH: "true"
+      OPENACH_INTERNAL_URL: http://openach:80
+      OPENACH_ENABLED: "true"
+    ports:
+      - "127.0.0.1:8001:8000"
+    volumes:
+      - /var/www/Pure-Finance/submissions:/data/pure-finance-submissions:ro
+      - /var/www/Pure-Finance/submissions/prequalification:/data/pure-finance-submissions/prequalification:rw
+      - ./data/avatars:/app/data/avatars
+      - ./data/messages:/app/data/messages
+    depends_on:
+      db:
+        condition: service_healthy
+      openach:
+        condition: service_started
+
+  openach:
+    image: openach/openach:latest
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8082:80"
+    volumes:
+      - openach_runtime:/home/www/openach/protected/runtime
+      - openach_config:/home/www/openach/protected/config
+      - ./deploy/openach/ssl/openach:/etc/ssl/openach
+      - ./deploy/openach/vendor:/home/www/openach/js/vendor:ro
+      - ./deploy/openach/js/openach-base-path.js:/home/www/openach/js/openach-base-path.js:ro
+      - ./deploy/openach/css/openach-proxy-fixes.css:/home/www/openach/css/openach-proxy-fixes.css:ro
+      - ./deploy/openach/index.php:/home/www/openach/index.php:ro
+
+volumes:
+  leads_pg:
+  openach_runtime:
+  openach_config:

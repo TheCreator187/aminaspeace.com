@@ -1,0 +1,18 @@
+{
+  "danield2856": {
+    "password_hash": "$2b$12$4aXe1TRkY3YfNYrPKSIlKudPZC3sg6zOzLLSbKgvGCgou9wzZ0oTW",
+    "role": "user"
+  },
+  "Edward1315": {
+    "password_hash": "$2b$12$S4KD/tlxN4tZ6OtkO3PEBezz9Q3i4IdQ.Skbd/ZU7gShCrzzvMGd2",
+    "role": "user"
+  },
+  "Gary2914": {
+    "password_hash": "$2b$12$ZB/BZ0XJV6ib21Zh700J5O0f9FHSye0tdESDIuOyYo/Y/cbO1DqTC",
+    "role": "user"
+  },
+  "Ally9911": {
+    "password_hash": "$2b$12$Wv7qZ/RxrVHvHbuvD7AWW.lhgaR3POWny2g2eVVuFs.fSdwLryMZu",
+    "role": "user"
+  }
+}

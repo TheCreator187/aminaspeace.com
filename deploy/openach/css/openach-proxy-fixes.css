@@ -1,0 +1,5 @@
+/* Footer navbar: keep Home/Actions labels inside the bar */
+.ui-footer.page-footer .ui-navbar ul { display: flex; width: 100%; margin: 0; padding: 0; }
+.ui-footer.page-footer .ui-navbar li { flex: 1; float: none; }
+.ui-footer.page-footer .ui-btn { display: block; text-align: center; }
+.ui-footer.page-footer .ui-btn .ui-btn-inner { padding: 0.6em 0; }
