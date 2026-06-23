@@ -285,4 +285,4 @@ Apply other `deploy/migrate-*.sql` files when upgrading an existing database.
 ## Queen Advance CRM preview
 
 Client demo CRM lives at `/queenadvance/`. Source: `../field-crm`. Deploy with `field-crm/deploy/publish-queenadvance.sh`. Nginx block is in `deploy/nginx-aminaspeace.conf`.
-
+THIS CODE IS OWNED BY RANDAL CHACON
